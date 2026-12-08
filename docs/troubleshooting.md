@@ -15,6 +15,9 @@ also in the journal:
 journalctl --user -u gigaam-voice-gateway -b --no-pager
 ```
 
+For a system unit use `sudo journalctl -u gigaam-voice-gateway -b --no-pager`
+instead.
+
 Common causes:
 
 - model files were not downloaded, or `VOICE_MODEL_DIR` points to the wrong
@@ -66,7 +69,9 @@ runtime.
 
 ## The service is slow or uses too much CPU
 
-Confirm that the OpenMP settings are present in the service environment file:
+Confirm that the OpenMP settings are present in the service environment file.
+Use `systemctl --user show` for the user unit and `sudo systemctl show` for
+the system unit:
 
 ```sh
 systemctl --user show gigaam-voice-gateway -p EnvironmentFiles
@@ -91,7 +96,7 @@ the actual core numbering (`lscpu -e`).
 
 ## The service does not start at boot
 
-Enable the user unit and, if needed, lingering:
+For the user unit, enable it and, if needed, lingering:
 
 ```sh
 systemctl --user enable --now gigaam-voice-gateway
@@ -99,10 +104,20 @@ loginctl enable-linger "$USER"
 ```
 
 Without lingering, a user service starts when the user logs in and stops
-when the session ends. Check the unit path and `WorkingDirectory`; the
-provided unit assumes `~/gigaam-voice-gateway` and an environment file at
-`~/.config/gigaam-voice-gateway/env`. Edit both if the checkout or the
-configuration lives elsewhere.
+when the session ends. For the system unit, install it as described in the
+README and check that it is enabled in `multi-user.target`:
+
+```sh
+sudo systemctl enable --now gigaam-voice-gateway
+systemctl is-enabled gigaam-voice-gateway
+systemctl show gigaam-voice-gateway -p WantedBy
+```
+
+Enable only one of the two units: both bind port 8788. Check the unit path
+and `WorkingDirectory`; the provided units assume `~/gigaam-voice-gateway`
+and an environment file at `~/.config/gigaam-voice-gateway/env`. Edit both
+if the checkout or the configuration lives elsewhere. In a system unit `%h`
+is `/root`, so all paths must be written out explicitly.
 
 `ProtectHome=read-only` keeps the repository and the environment file
 readable but not writable. The unit grants write access only to `~/.cache`.
