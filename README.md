@@ -1,0 +1,242 @@
+# GigaAM Voice Gateway
+
+A local streaming speech recognition server for Russian. It runs GigaAM v4
+RNNT with the `e2e` head, uses OpenVINO for the encoder and can run the
+encoder on an Intel NPU. Clients connect over a WebSocket and receive
+cumulative interim drafts followed by the final text.
+
+The gateway is designed for dictation into another local application. It does
+not accept audio from the network, does not write audio to disk and does not
+log audio content. The listener binds to `127.0.0.1` by default.
+
+## Features
+
+- Streaming GigaAM v4 RNNT with punctuation and case.
+- 100 ms packets and 320 ms future context by default.
+- Word-stable interim text: the last unfinished word is withheld until a
+  space or a short hold, so a screen reader does not repeat fragments.
+- Final text produced from the complete utterance.
+- Hybrid engine: PyTorch frontend, OpenVINO encoder, onnxruntime decoder and
+  joint.
+- Intel NPU, integrated GPU and CPU device fallback.
+- PyTorch streaming fallback when ONNX or OpenVINO is unavailable.
+- Optional GigaAM v4 CTC and faster-whisper backends.
+- One loaded model shared by several WebSocket connections.
+- systemd user unit and optional performance drop-in.
+
+## Requirements
+
+- Linux, x86-64.
+- Python 3.10 to 3.13.
+- About 1 GB of RAM for the int8 model; more during the first load and for
+  the PyTorch fallback.
+- About 1 GB of disk for the runtime model files.
+- An Intel NPU is optional. Without it, the encoder falls back to the
+  integrated GPU or CPU. The PyTorch fallback also works on CPU.
+
+## Quick start
+
+```sh
+git clone https://github.com/Ravino/gigaam-voice-gateway.git
+cd gigaam-voice-gateway
+
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -e '.[rnnt,openvino]'
+```
+
+For a CPU-only PyTorch install, install the CPU wheels first to avoid the
+large CUDA packages:
+
+```sh
+.venv/bin/pip install torch torchaudio \
+    --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[rnnt,openvino]'
+```
+
+Download the model release and verify its checksums:
+
+```sh
+scripts/download_models.sh
+```
+
+Create a local environment file and start the server:
+
+```sh
+cp .env.example .env
+set -a
+. ./.env
+set +a
+.venv/bin/python server.py
+```
+
+The server listens on `127.0.0.1:8788`. Check it from another terminal:
+
+```sh
+curl -s http://127.0.0.1:8788/health
+```
+
+Send a 16 kHz mono 16-bit WAV file through the voice WebSocket:
+
+```sh
+.venv/bin/python tools/bench/rnnt_ws_test.py sample.wav
+```
+
+The client prints interim updates and the final text. See
+`docs/protocol.md` for the message format.
+
+## Models
+
+Model weights are release assets, not git files. `scripts/download_models.sh`
+downloads the `models-v1` release into `models/` and verifies every file
+against `SHA256SUMS`.
+
+The release contains:
+
+- the GigaAM v4 RNNT checkpoint and tokenizers for the PyTorch fallback;
+- the streaming ONNX bundle: frontend, decoder, joint, tokenizer, manifest
+  and configuration;
+- the weight-only int8 OpenVINO encoder as `.xml` and `.bin`.
+
+The full-precision encoder is not shipped because it is not needed at
+runtime. See `docs/models.md` for the file list, sizes, export and
+compression steps, and hardware notes.
+
+## Configuration
+
+Configuration is read from `VOICE_*` environment variables. A systemd unit
+uses an environment file; a manual start can export the same file. The most
+important variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VOICE_GATEWAY_HOST` | `127.0.0.1` | Listener address |
+| `VOICE_GATEWAY_PORT` | `8788` | Listener port |
+| `VOICE_STT_BACKEND` | `gigaam-rnnt` | `gigaam-rnnt`, `gigaam` or `whisper` |
+| `VOICE_STT_MODEL` | depends on backend | Whisper model name |
+| `VOICE_STT_LANGUAGE` | `ru` | Default language for Whisper |
+| `VOICE_STT_MAX_CONCURRENCY` | `2` | Simultaneous recognition limit |
+| `VOICE_STT_CPU_THREADS` | `4` | Threads for PyTorch and onnxruntime |
+| `VOICE_MODEL_DIR` | `./models` | Model root |
+| `VOICE_GIGAAM_RNNT_DIR` | `<model root>/gigaam-v4-rnnt` | Checkpoint directory |
+| `VOICE_GIGAAM_RNNT_ONNX_DIR` | `<model root>/gigaam-v4-rnnt-onnx` | ONNX bundle directory |
+| `VOICE_RNNT_ONNX_PREFIX` | `v4_rnnt_dynamic` | ONNX file prefix |
+| `VOICE_RNNT_ONNX_DEVICE` | `NPU` | OpenVINO device, then `GPU.0`, then `CPU` |
+| `VOICE_RNNT_ONNX_STEP` | unset | Encoder path; set it to the int8 `.xml` |
+| `VOICE_RNNT_ENGINE` | `auto` | `auto`, `onnx` or `torch` |
+| `VOICE_RNNT_CONTEXT_MS` | `320` | 160, 320 or 640 ms of future context |
+| `VOICE_RNNT_PACKET_MS` | `100` | Streaming packet size |
+| `VOICE_STT_INTERIM_HOLD` | `0.3` | Seconds before showing the last word |
+
+`OMP_WAIT_POLICY=passive` and `GOMP_SPINCOUNT=0` are set by the server before
+the model loads. They keep OpenMP threads from spinning between packets and
+are important for CPU use. `.env.example` lists the full set, including the
+optional CTC and Whisper settings.
+
+Relative paths are resolved against the working directory. Use absolute paths
+when the service runs from another directory.
+
+## Running as a user service
+
+The example unit assumes the repository is at `~/gigaam-voice-gateway` and
+the environment file is at `~/.config/gigaam-voice-gateway/env`:
+
+```sh
+mkdir -p ~/.config/systemd/user ~/.config/gigaam-voice-gateway
+cp systemd/gigaam-voice-gateway.service ~/.config/systemd/user/
+cp .env.example ~/.config/gigaam-voice-gateway/env
+```
+
+Edit the environment file, then:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now gigaam-voice-gateway
+systemctl --user status gigaam-voice-gateway
+```
+
+To start the service at boot without an active login session:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+The optional drop-in adds a lower nice value, a higher CPU weight and CPU
+affinity:
+
+```sh
+mkdir -p ~/.config/systemd/user/gigaam-voice-gateway.service.d
+cp systemd/10-performance.conf.example \
+    ~/.config/systemd/user/gigaam-voice-gateway.service.d/10-performance.conf
+systemctl --user daemon-reload
+systemctl --user restart gigaam-voice-gateway
+```
+
+Read the comments in the example first. Affinity is machine-specific, and
+negative nice values require privilege.
+
+## WebSocket protocol
+
+The voice endpoint is:
+
+```text
+ws://127.0.0.1:8788/api/ws/speech_to_text/voice_stream?language=ru
+```
+
+Send binary frames with raw PCM: 16 kHz, mono, signed 16-bit little-endian,
+no WAV header. Send `{"type": "CloseStream"}` at the end. The server sends
+cumulative `TranscriptInterim` drafts, an optional final `TranscriptText`,
+and a mandatory `TranscriptEndpoint`. Full details are in
+`docs/protocol.md`.
+
+## Performance
+
+On the tested Intel machine with the encoder on the NPU, 21.12 s of live
+dictation used about 1.00 s of CPU time, around 0.05 of one core. The first
+draft appeared after about 1.3 s of speech, and the endpoint arrived 40 ms
+after the end of audio. The production model used about 697 MB resident
+memory with the int8 encoder.
+
+Word error rate at 320 ms context was 0.00% on `fleurs-21`, 1.82% on
+`fleurs-33`, 0.96% on `fleurs-cont-54` and 2.88% on `fleurs-repeat-60`. The
+640 ms context fixed one remaining error but adds 320 ms of latency and
+produces fewer drafts. See `docs/benchmarks.md` for tables, the NPU
+confirmation and rejected experiments.
+
+These numbers are machine-specific. The algorithm sets the main latency:
+320 ms of future context plus a 320 ms chunk.
+
+## Security and privacy
+
+- The server has no authentication. Keep it on loopback or put an
+  authenticated proxy in front of it.
+- Audio is processed in memory and is not written to disk.
+- Audio content is not logged.
+- The systemd unit uses `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
+  and a read-only home directory, with write access only to the cache.
+- Model files are read-only inputs.
+
+## Development
+
+```sh
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/ruff check .
+.venv/bin/python -m unittest tests.test_server -v
+```
+
+The tests cover the request helpers and text stabilization without loading a
+model. Continuous integration runs the same commands on Python 3.10 and 3.13.
+
+## License
+
+The gateway code is MIT-licensed; see `LICENSE`. The GigaAM v4 code and
+weights are MIT-licensed by Giga. The FLEURS reference transcripts used by
+the benchmark tools are CC BY 4.0. See `THIRD_PARTY_LICENSES.md` and
+`tools/bench/README.md` for attribution.
+
+## Acknowledgements
+
+- GigaAM v4 by Giga and the GigaAM contributors.
+- OpenVINO by Intel.
+- onnxruntime by Microsoft.
+- FLEURS by Google Research.
