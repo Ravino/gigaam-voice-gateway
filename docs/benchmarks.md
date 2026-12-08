@@ -48,6 +48,13 @@ loading, with about 690 MB peak resident during loading and a load time of
 in the same harness and loaded in 1.6 s. The earlier fp16 encoder path used
 about 1.04 GiB resident at rest and about 2.15 GiB peak during loading.
 
+The live systemd service, measured idle after a dictation on 8 December 2026
+before the unit was moved from the user manager to the system manager, used
+409 MiB current and 412 MiB peak in its cgroup, 485 MB RSS and 472 MB PSS,
+with 16 threads and no restarts. The harness figures above come from a
+standalone process that only loads the model; the service also runs aiohttp
+and its worker threads.
+
 ## Word error rate
 
 GigaAM v4 RNNT with the `e2e` head, 160, 320 and 640 ms context:
