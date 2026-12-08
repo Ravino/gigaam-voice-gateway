@@ -115,7 +115,7 @@ GIGAAM_RNNT_DIR = Path(
     env("GIGAAM_RNNT_DIR", str(MODEL_ROOT / "gigaam-v4-rnnt"))
 )
 GIGAAM_RNNT_MODEL_FILE = env("GIGAAM_RNNT_MODEL_FILE", "v4_rnnt.ckpt")
-STT_RNNT_CONTEXT_MS = int(env("RNNT_CONTEXT_MS", "320"))
+STT_RNNT_CONTEXT_MS = int(env("RNNT_CONTEXT_MS", "160"))
 STT_RNNT_PACKET_MS = int(env("RNNT_PACKET_MS", "100"))
 STT_RNNT_LANGUAGE = env("RNNT_LANGUAGE") or None
 # Движок RNNT: auto — OpenVINO-энкодер на NPU, если экспорт найден, иначе
