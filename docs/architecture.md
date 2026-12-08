@@ -80,11 +80,13 @@ The RNNT path works as follows:
    processed. An empty interim clears the draft, the final text is sent if it
    differs from the draft, and `TranscriptEndpoint` is always sent.
 
-The model uses 320 ms of future context by default. The encoder chunk is
-`context_ms / 40` frames, so 320 ms means 8 encoder frames. A 640 ms context
-improves some recognition cases but adds 320 ms of latency and produces
-fewer drafts. A 160 ms context is faster but noticeably worse in the tested
-Russian controls.
+The model uses 160 ms of future context by default. The encoder chunk is
+`context_ms / 40` frames, so 160 ms means 4 encoder frames and 320 ms means
+8. A 320 ms context makes fewer word-boundary errors on the tested Russian
+controls but adds about 0.15-0.2 s to the time between a word's acoustic end
+and its display. A 640 ms context adds more latency and produces fewer
+drafts. The default favors dictation latency; set 320 ms when recognition
+accuracy matters more.
 
 ## Concurrency
 
