@@ -30,15 +30,16 @@ attribution.
 - Hybrid engine: PyTorch mel spectrogram on CPU, OpenVINO convolutional
   frontend on CPU, OpenVINO encoder on the Intel NPU, onnxruntime decoder and
   joint on CPU.
-- Packet size 100 ms, future context 320 ms.
+- Packet size 100 ms, future context 160 ms.
 - One shared model, independent encoder and decoder state per connection.
 - `OMP_WAIT_POLICY=passive` and `GOMP_SPINCOUNT=0` are set before the model
   loads.
 
-In live dictation, 21.12 s of audio consumed 1.00 s of CPU time, about 0.05
-of one core. Idle CPU is near zero. Without the OpenMP settings, CPU time
-rose by a factor of five to six because libgomp worker threads spun between
-packets.
+In live dictation at 320 ms context, 21.12 s of audio consumed 1.00 s of CPU
+time, about 0.05 of one core. Idle CPU is near zero. Without the OpenMP
+settings, CPU time rose by a factor of five to six because libgomp worker
+threads spun between packets. At 160 ms the encoder runs twice as often; on
+the NPU this still stays within a few percent of one core.
 
 The int8 weight-only encoder is the production artifact. After loading, the
 service measured about 906 MB peak virtual memory and about 697 MB resident
@@ -47,7 +48,7 @@ and about 2.15 GiB peak during loading.
 
 ## Word error rate
 
-GigaAM v4 RNNT with the `e2e` head, 320 ms and 640 ms context:
+GigaAM v4 RNNT with the `e2e` head, 160, 320 and 640 ms context:
 
 | Recording | 160 ms | 320 ms | 640 ms |
 | --- | --- | --- | --- |
@@ -57,8 +58,11 @@ GigaAM v4 RNNT with the `e2e` head, 320 ms and 640 ms context:
 | `fleurs-repeat-60` | 5.77% | 2.88% | 2.88% |
 
 The 640 ms context fixes the remaining error on `fleurs-cont-54` but not the
-other recordings, and it adds 320 ms of latency. The 160 ms context is
-clearly worse. The 320 ms setting is the production choice.
+other recordings, and it adds latency. The 160 ms context is clearly worse
+in WER on these controls. It is still the default for live dictation: the
+same tests show that it displays a completed word about 0.15-0.2 s sooner
+than 320 ms. Set `VOICE_RNNT_CONTEXT_MS=320` when accuracy matters more than
+latency.
 
 The PyTorch and ONNX engines produce the same text for the same context. The
 errors above are properties of the model and context, not of the packet size:
@@ -147,15 +151,18 @@ language model.
 GigaAM v4 RNNT with the `e2e` head and the hybrid ONNX engine is the best
 trade-off for this gateway:
 
-- 320 ms context: production setting, close to 640 ms in WER, 1.5-1.8 times
-  more draft updates, about 0.05 of one core in live dictation.
-- 640 ms context: lowest RTF and half the encoder load, but rarer drafts and
-  320 ms more latency.
-- 160 ms context: noticeably worse WER and about three times the CPU cost.
+- 160 ms context: default for live dictation; about 0.15-0.2 s lower display
+  latency than 320 ms, but noticeably worse WER on the controls.
+- 320 ms context: accuracy-oriented setting, close to 640 ms in WER,
+  1.5-1.8 times fewer draft updates than 160 ms, about 0.05 of one core in
+  live dictation.
+- 640 ms context: lowest RTF and half the encoder load of 320 ms, but rarer
+  drafts and more latency.
 - PyTorch CPU remains the fallback when ONNX or the NPU is unavailable; it
   costs 0.66-0.69 of one core.
 
-Latency is set by the algorithm, not by the hardware: 320 ms of future
-context plus a 320 ms chunk, with the encoder step taking about 31 ms per
-chunk at 700 MHz. Priorities and P-core affinity do not speed up an idle
+Latency is set by the algorithm, not by the hardware: at the default, 160 ms
+of future context plus a 160 ms chunk. The encoder step takes about 20-31 ms
+per chunk depending on the context. Priorities and P-core affinity do not
+speed up an idle
 machine; they only protect the service from contention.
