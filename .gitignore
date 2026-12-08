@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Models and generated inference artifacts
+models/
+*.onnx
+*.xml
+*.bin
+*.ckpt
+*.safetensors
+*.pt
+*.pth
+*.wav
+
+# Local configuration and credentials
+.env
+.env.local
+*.key
+*.pem
+
+# Editors and operating system files
+.idea/
+.vscode/
+.DS_Store
