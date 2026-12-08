@@ -9,7 +9,8 @@ without reloading the model.
 
 - `server.py` — HTTP and WebSocket server, model loading, backends, protocol.
 - `ov_session.py` — OpenVINO session wrapper with an onnxruntime-like surface.
-- `systemd/` — user service and an optional performance drop-in.
+- `systemd/` — user and system service examples and an optional performance
+  drop-in.
 - `scripts/` — model download, ONNX export and int8 weight compression.
 - `tools/bench/` — WebSocket client, WER scoring and reference transcripts.
 - `docs/` — protocol, architecture, models, benchmarks and troubleshooting.
@@ -126,5 +127,5 @@ drop-in, but neither is required for correct operation.
 - Audio content is not logged. Logs contain only sizes, durations and timing.
 - Model files are read-only inputs. The process does not need write access to
   the repository.
-- The service unit uses `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
+- The service units use `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
   and a read-only home directory, with write access only to the cache.
