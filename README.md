@@ -12,7 +12,7 @@ log audio content. The listener binds to `127.0.0.1` by default.
 ## Features
 
 - Streaming GigaAM v4 RNNT with punctuation and case.
-- 100 ms packets and 320 ms future context by default.
+- 100 ms packets and 160 ms future context by default.
 - Word-stable interim text: the last unfinished word is withheld until a
   space or a short hold, so a screen reader does not repeat fragments.
 - Final text produced from the complete utterance.
@@ -124,7 +124,7 @@ important variables:
 | `VOICE_RNNT_ONNX_DEVICE` | `NPU` | OpenVINO device, then `GPU.0`, then `CPU` |
 | `VOICE_RNNT_ONNX_STEP` | unset | Encoder path; set it to the int8 `.xml` |
 | `VOICE_RNNT_ENGINE` | `auto` | `auto`, `onnx` or `torch` |
-| `VOICE_RNNT_CONTEXT_MS` | `320` | 160, 320 or 640 ms of future context |
+| `VOICE_RNNT_CONTEXT_MS` | `160` | 160, 320 or 640 ms of future context |
 | `VOICE_RNNT_PACKET_MS` | `100` | Streaming packet size |
 | `VOICE_STT_INTERIM_HOLD` | `0.3` | Seconds before showing the last word |
 
@@ -192,19 +192,22 @@ and a mandatory `TranscriptEndpoint`. Full details are in
 ## Performance
 
 On the tested Intel machine with the encoder on the NPU, 21.12 s of live
-dictation used about 1.00 s of CPU time, around 0.05 of one core. The first
-draft appeared after about 1.3 s of speech, and the endpoint arrived 40 ms
-after the end of audio. The production model used about 697 MB resident
-memory with the int8 encoder.
+dictation at 320 ms context used about 1.00 s of CPU time, around 0.05 of one
+core. The first draft appeared after about 1.3 s of speech, and the endpoint
+arrived 40 ms after the end of audio. The production model used about 697 MB
+resident memory with the int8 encoder. At 160 ms the encoder runs twice as
+often; on the NPU this still stays within a few percent of one core.
 
 Word error rate at 320 ms context was 0.00% on `fleurs-21`, 1.82% on
 `fleurs-33`, 0.96% on `fleurs-cont-54` and 2.88% on `fleurs-repeat-60`. The
-640 ms context fixed one remaining error but adds 320 ms of latency and
-produces fewer drafts. See `docs/benchmarks.md` for tables, the NPU
-confirmation and rejected experiments.
+160 ms default makes a few more word-boundary errors on these controls
+(5.56%, 5.45%, 3.85% and 5.77%). It is the default because it shows each
+word about 0.15-0.2 s sooner. The 640 ms context fixed one remaining error
+but adds latency and produces fewer drafts. See `docs/benchmarks.md` for
+tables, the NPU confirmation and rejected experiments.
 
 These numbers are machine-specific. The algorithm sets the main latency:
-320 ms of future context plus a 320 ms chunk.
+160 ms of future context plus a 160 ms chunk at the default.
 
 ## Security and privacy
 
