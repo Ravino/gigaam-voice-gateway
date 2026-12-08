@@ -55,6 +55,14 @@ with 16 threads and no restarts. The harness figures above come from a
 standalone process that only loads the model; the service also runs aiohttp
 and its worker threads.
 
+After the move the service was run as a system unit and the machine was
+rebooted. It started automatically 63 s after boot and loaded the model in
+1.37 s from a cold cache. The process used 486 MB RSS and 473 MB PSS: 152 MB
+anonymous and 256 MB `shmem`. Its cgroup reported 1.09 GiB because about
+930 MB was page cache for the model files, including 708 MB of
+`inactive_file`; the kernel reclaims that cache under memory pressure. Two
+live dictations completed normally.
+
 ## Word error rate
 
 GigaAM v4 RNNT with the `e2e` head, 160, 320 and 640 ms context:
