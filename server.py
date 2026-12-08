@@ -939,6 +939,20 @@ def voice_stable_text(text: str) -> str:
     return stripped[:cut]
 
 
+def voice_monotone_draft(text: str, display: str, previous: str) -> str:
+    """Не сокращает уже показанный черновик, если текст его продолжает.
+
+    Модель может дописать удержанное последнее слово, но пробел после
+    него придёт только со следующей порцией. Без этой проверки черновик
+    на миг откатывается к предыдущему слову, и экранный диктор
+    перечитывает строку. Пока новый текст начинается с показанного,
+    оставляем показанное; настоящие исправления модели проходят.
+    """
+    if previous and len(display) < len(previous) and text.startswith(previous):
+        return previous
+    return display
+
+
 def pcm_voiced_frames(pcm: bytes) -> int:
     """Считает кадры по 20 мс с заметной энергией."""
     import numpy as np
@@ -1297,6 +1311,9 @@ async def handle_voice_ws_rnnt(request: web.Request) -> web.WebSocketResponse:
                         and now - last_delta_at >= STT_INTERIM_HOLD
                     ):
                         display = stripped
+                    display = voice_monotone_draft(
+                        stripped, display, last_interim_text
+                    )
                     if (
                         STT_INTERIM_ENABLED
                         and display
