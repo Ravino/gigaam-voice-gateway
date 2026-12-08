@@ -32,14 +32,18 @@ repository; they are release assets.
 ### `gigaam-rnnt` — default
 
 A streaming GigaAM v4 RNNT transducer with the `e2e` head (punctuation and
-case). There are two engines:
+case). There are three engines:
 
-- `VOICE_RNNT_ENGINE=onnx` or `auto` with an ONNX manifest present: hybrid
-  engine. The mel spectrogram is computed by the GigaAM PyTorch frontend on
-  CPU, the convolutional frontend runs in OpenVINO on CPU, the encoder runs
-  in OpenVINO on the selected device, and the small decoder and joint heads
-  run in onnxruntime on CPU. Device fallback order is the configured device,
-  then `GPU.0`, then `CPU`.
+- `VOICE_RNNT_ENGINE=numpy`, or `auto` with an ONNX manifest present: hybrid
+  engine without PyTorch. The mel spectrogram is computed with NumPy, the
+  convolutional frontend runs in OpenVINO on CPU, the encoder runs in
+  OpenVINO on the selected device, and the small decoder and joint heads run
+  in onnxruntime on CPU. Device fallback order is the configured device,
+  then `GPU.0`, then `CPU`. Encoder and decoder state are NumPy arrays, so
+  the process does not import torch or torchaudio.
+- `VOICE_RNNT_ENGINE=onnx`: the same hybrid engine built on GigaAM's ONNX
+  streaming wrapper, with the mel spectrogram computed by the PyTorch
+  frontend. It is kept for comparison and as the second fallback in `auto`.
 - `VOICE_RNNT_ENGINE=torch`, or `auto` when the ONNX files are missing:
   the original PyTorch streaming model on CPU.
 
@@ -107,8 +111,10 @@ the recognition itself. `server.py` sets `OMP_WAIT_POLICY=passive` and
 `GOMP_SPINCOUNT=0` before loading the model. Keep these settings unless you
 have measured a different trade-off.
 
-The OpenVINO encoder, the onnxruntime heads and the PyTorch frontend all use
-small thread counts. `VOICE_STT_CPU_THREADS` defaults to 4. The service can
+The OpenVINO frontend and encoder, the onnxruntime heads and the PyTorch
+fallback all use small thread counts. `VOICE_STT_CPU_THREADS` defaults to 4
+and applies to PyTorch and to the PyTorch-based ONNX engine; the torch-free
+engine runs the two small heads with one thread. The service can
 be given a lower nice value or a CPU affinity mask with the optional systemd
 drop-in, but neither is required for correct operation.
 
