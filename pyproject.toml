@@ -16,7 +16,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: No Input/Output (Daemon)",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -38,6 +37,10 @@ rnnt = [
     "torchaudio>=2.6,<3",
 ]
 openvino = [
+    "openvino>=2025.0,<2027",
+]
+quantize = [
+    "nncf>=2.14,<3",
     "openvino>=2025.0,<2027",
 ]
 npu = [
