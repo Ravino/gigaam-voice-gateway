@@ -1,0 +1,24 @@
+[Unit]
+Description=GigaAM streaming speech recognition gateway
+Documentation=https://github.com/Ravino/gigaam-voice-gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/gigaam-voice-gateway
+EnvironmentFile=%h/.config/gigaam-voice-gateway/env
+ExecStart=%h/gigaam-voice-gateway/.venv/bin/python %h/gigaam-voice-gateway/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+# Keep the service inside the user account.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=-%h/.cache
+
+[Install]
+WantedBy=default.target
