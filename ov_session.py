@@ -67,12 +67,12 @@ class OVSession:
         self.compiled = core.compile_model(model, device, config)
         self._inputs = [
             _Port(output, name)
-            for output, name in zip(self.compiled.inputs, input_names)
+            for output, name in zip(self.compiled.inputs, input_names, strict=True)
         ]
         self._output_ports = list(self.compiled.outputs)
         self._outputs = [
             _Port(output, name)
-            for output, name in zip(self._output_ports, output_names)
+            for output, name in zip(self._output_ports, output_names, strict=True)
         ]
         self._fix_cache_valid = fix_cache_valid
         self._cache_valid_index = next(
@@ -112,7 +112,9 @@ class OVSession:
         started = time.perf_counter()
         values = [np.ascontiguousarray(feeds[name]) for name in self._input_names]
         with self._lock:
-            result = self._request().infer(dict(zip(self._input_names, values)))
+            result = self._request().infer(
+                dict(zip(self._input_names, values, strict=True))
+            )
             outputs = [np.array(result[port], copy=True) for port in self._output_ports]
         if (
             self._fix_cache_valid
