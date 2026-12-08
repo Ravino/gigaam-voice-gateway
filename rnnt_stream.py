@@ -18,7 +18,6 @@ from sentencepiece import SentencePieceProcessor
 
 from ov_session import OVSession
 
-
 SAMPLE_RATE = 16000
 N_MELS = 64
 N_FFT = 320
@@ -293,7 +292,7 @@ class RNNTStream:
         state.frontend = [value.copy() for value in next_front]
         state.caches = [
             value.astype(spec["dtype"], copy=True)
-            for value, spec in zip(next_caches, engine.cache_spec)
+            for value, spec in zip(next_caches, engine.cache_spec, strict=False)
         ]
         state.position = int(position[0])
         state.valid = int(cache_valid[0])
