@@ -76,10 +76,10 @@ libgomp worker threads spin between 100 ms packets and can multiply CPU use
 by five or six. `server.py` sets both before importing the model, but an
 environment file or unit override can replace them.
 
-The first draft normally appears after about 1.3 s of speech. The 320 ms
-future context and the 320 ms encoder chunk are the main contributors. A
-smaller `VOICE_STT_INTERIM_HOLD` does not reduce first-draft latency; it only
-changes when the last word is displayed.
+The first draft normally appears after about 1.1-1.3 s of speech. The future
+context and the encoder chunk are the main contributors. A smaller
+`VOICE_STT_INTERIM_HOLD` does not reduce first-draft latency; it only changes
+when the last word is displayed.
 
 If the service competes with other work, use the example drop-in to set a
 lower nice value, a higher CPU weight or P-core affinity. Negative nice
