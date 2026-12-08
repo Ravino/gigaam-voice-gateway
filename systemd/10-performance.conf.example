@@ -1,0 +1,23 @@
+# Optional performance drop-in.
+#
+# Install it as:
+#   mkdir -p ~/.config/systemd/user/gigaam-voice-gateway.service.d
+#   cp systemd/10-performance.conf.example \
+#      ~/.config/systemd/user/gigaam-voice-gateway.service.d/10-performance.conf
+#   systemctl --user daemon-reload
+#   systemctl --user restart gigaam-voice-gateway.service
+#
+# CPUAffinity is machine-specific. The list below is an example for a CPU with
+# six fast cores numbered 0-5. Check your topology before using it, otherwise
+# the service may be restricted to a slow or busy core.
+#
+# Nice=-10 requires permission to lower the nice value. If the service refuses
+# to start with "Failed to set nice level", remove that line or grant the
+# capability explicitly. Do not use SCHED_FIFO here: every thread in the
+# process inherits it, including audio and inference helper threads, and a
+# busy real-time thread can starve the rest of the desktop.
+
+[Service]
+Nice=-10
+CPUWeight=10000
+CPUAffinity=0-5
