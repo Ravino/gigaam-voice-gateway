@@ -1,0 +1,36 @@
+# System service example for a gateway that must start at boot.
+#
+# Replace "myuser" and the paths with the account that owns the checkout and
+# the real repository location, then install the file as
+# /etc/systemd/system/gigaam-voice-gateway.service.
+#
+# Do not enable the user unit at the same time: both units bind port 8788.
+
+[Unit]
+Description=GigaAM streaming speech recognition gateway
+Documentation=https://github.com/Ravino/gigaam-voice-gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=myuser
+Group=myuser
+WorkingDirectory=/home/myuser/gigaam-voice-gateway
+EnvironmentFile=/home/myuser/.config/gigaam-voice-gateway/env
+ExecStart=/home/myuser/gigaam-voice-gateway/.venv/bin/python /home/myuser/gigaam-voice-gateway/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+
+# In a system unit %h resolves to /root, so the cache path is explicit.
+# Add any other writable path the service needs here.
+ReadWritePaths=-/home/myuser/.cache
+
+[Install]
+WantedBy=multi-user.target
