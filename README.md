@@ -22,7 +22,7 @@ log audio content. The listener binds to `127.0.0.1` by default.
 - PyTorch streaming fallback when ONNX or OpenVINO is unavailable.
 - Optional GigaAM v4 CTC and faster-whisper backends.
 - One loaded model shared by several WebSocket connections.
-- systemd user unit and optional performance drop-in.
+- systemd user and system units and an optional performance drop-in.
 
 ## Requirements
 
@@ -174,6 +174,38 @@ systemctl --user restart gigaam-voice-gateway
 Read the comments in the example first. Affinity is machine-specific, and
 negative nice values require privilege.
 
+## Running as a system service
+
+Use the system unit when the gateway must start at boot and should not
+depend on user lingering. It runs as the account that owns the checkout:
+
+```sh
+sudo install -m 0644 systemd/gigaam-voice-gateway.system.service \
+    /etc/systemd/system/gigaam-voice-gateway.service
+sudoedit /etc/systemd/system/gigaam-voice-gateway.service
+```
+
+Replace `myuser` in `User=`, `Group=`, `WorkingDirectory=`,
+`EnvironmentFile=`, `ExecStart=` and `ReadWritePaths=` with the real account
+and paths. The environment file is the same as for the user unit. Then:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now gigaam-voice-gateway
+systemctl status gigaam-voice-gateway
+sudo journalctl -u gigaam-voice-gateway -b --no-pager
+```
+
+The unit uses `WantedBy=multi-user.target`, so it starts at boot without a
+login session. Do not enable the user unit at the same time: both bind port
+8788. In a system unit `%h` resolves to `/root`, which is why every path is
+written out explicitly.
+
+The optional performance drop-in works for the system unit too. Install it
+under `/etc/systemd/system/gigaam-voice-gateway.service.d/` and reload with
+`sudo systemctl daemon-reload`. `Nice=-10` is applied by systemd before it
+drops privileges; if the service still refuses to start, remove that line.
+
 ## WebSocket protocol
 
 The voice endpoint is:
@@ -196,7 +228,10 @@ time in a dense run (RTF 0.14); the PyTorch-based engine used 1.33 s
 (RTF 0.16) and produced the same text. After loading the int8 encoder the
 process used about 480 MB resident memory (about 360 MB PSS), against
 700 MB (531 MB PSS) for the PyTorch-based engine; the model loads in about
-0.9 s. A paced live WebSocket run produced 38 drafts and sent the endpoint
+0.9 s. As a live systemd service after a reboot it used about 486 MB RSS and
+473 MB PSS; its cgroup reported 1.09 GiB because about 930 MB was file page
+cache for the model files, which the kernel reclaims under memory pressure.
+A paced live WebSocket run produced 38 drafts and sent the endpoint
 36 ms after the end of audio. At 160 ms the encoder runs twice as often as
 at 320 ms; on the NPU this still stays within a few percent of one core.
 
@@ -217,7 +252,7 @@ These numbers are machine-specific. The algorithm sets the main latency:
   authenticated proxy in front of it.
 - Audio is processed in memory and is not written to disk.
 - Audio content is not logged.
-- The systemd unit uses `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
+- The systemd units use `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
   and a read-only home directory, with write access only to the cache.
 - Model files are read-only inputs.
 
