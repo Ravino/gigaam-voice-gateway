@@ -22,9 +22,10 @@ Common causes:
 - `VOICE_RNNT_ONNX_STEP` points to a missing `.xml` file, or its `.bin` file is
   missing from the same directory;
 - the ONNX manifest `<prefix>.streaming.json` is missing while
-  `VOICE_RNNT_ENGINE=onnx` is set;
-- the Python environment does not have `gigaam`, `torch` or `torchaudio` for
-  the PyTorch fallback, or `onnxruntime` and `openvino` for the ONNX engine.
+  `VOICE_RNNT_ENGINE` is `numpy`, `onnx` or `openvino`;
+- the Python environment does not have `gigaam` and `torch` for the PyTorch
+  fallback, or `onnxruntime`, `openvino`, `omegaconf` and `sentencepiece` for
+  the ONNX engines.
 
 Start with `scripts/download_models.sh`, then check the paths in the
 environment file. Relative paths are resolved against the process working
@@ -33,9 +34,10 @@ paths are safer when the models live on another disk.
 
 The ONNX engine tries the configured device, then `GPU.0`, then `CPU`. A
 warning for each failed device is logged. If all fail, the load fails. With
-`VOICE_RNNT_ENGINE=auto` the server then falls back to the PyTorch checkpoint
-if it is present. Set `VOICE_RNNT_ENGINE=torch` to force the fallback or
-`VOICE_RNNT_ENGINE=onnx` to make an ONNX failure fatal.
+`VOICE_RNNT_ENGINE=auto` the server first tries the torch-free engine, then
+the ONNX engine with PyTorch, and finally the PyTorch checkpoint if it is
+present. Set `VOICE_RNNT_ENGINE=numpy` to skip the PyTorch engines or
+`VOICE_RNNT_ENGINE=torch` to force the checkpoint.
 
 ## The NPU is not used
 
