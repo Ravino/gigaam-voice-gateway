@@ -1,0 +1,248 @@
+# GigaAM Voice Gateway
+
+Локальный потоковый сервер распознавания русской речи. Он запускает GigaAM v4
+RNNT с головой `e2e`, использует OpenVINO для энкодера и умеет считать
+энкодер на Intel NPU. Клиенты подключаются по WebSocket и получают
+накопительные черновики, а затем финальный текст.
+
+Шлюз рассчитан на диктовку в другое локальное приложение. Он не принимает
+аудио из сети, не записывает его на диск и не пишет в журнал его содержимое.
+По умолчанию сервер слушает только `127.0.0.1`.
+
+## Возможности
+
+- Потоковый GigaAM v4 RNNT с пунктуацией и регистром.
+- Пакеты по 100 мс и будущий контекст 320 мс по умолчанию.
+- Устойчивый к обрывам промежуточный текст: последнее незаконченное слово
+  придерживается до пробела или короткой паузы, поэтому экранный диктор не
+  повторяет фрагменты.
+- Финальный текст по всей произнесённой фразе.
+- Гибридный движок: frontend на PyTorch, энкодер на OpenVINO, decoder и joint
+  на onnxruntime.
+- Откат между Intel NPU, встроенным GPU и CPU.
+- Резервный потоковый режим на PyTorch, если ONNX или OpenVINO недоступны.
+- Дополнительные backend-ы GigaAM v4 CTC и faster-whisper.
+- Одна загруженная модель обслуживает несколько WebSocket-соединений.
+- Пользовательский systemd-юнит и необязательный drop-in для приоритетов.
+
+## Требования
+
+- Linux, x86-64.
+- Python от 3.10 до 3.13.
+- Около 1 ГБ оперативной памяти для int8-модели; больше при первой загрузке
+  и при работе резервного PyTorch-пути.
+- Около 1 ГБ диска для рабочих файлов модели.
+- Intel NPU не обязателен. Без него энкодер переходит на встроенный GPU или
+  CPU. Резервный PyTorch-путь также работает на CPU.
+
+## Быстрый старт
+
+```sh
+git clone https://github.com/Ravino/gigaam-voice-gateway.git
+cd gigaam-voice-gateway
+
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -e '.[rnnt,openvino]'
+```
+
+Для варианта только на CPU установите сначала CPU-сборки PyTorch, чтобы не
+тянуть большие пакеты CUDA:
+
+```sh
+.venv/bin/pip install torch torchaudio \
+    --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -e '.[rnnt,openvino]'
+```
+
+Скачайте релиз модели и проверьте контрольные суммы:
+
+```sh
+scripts/download_models.sh
+```
+
+Создайте локальный файл окружения и запустите сервер:
+
+```sh
+cp .env.example .env
+set -a
+. ./.env
+set +a
+.venv/bin/python server.py
+```
+
+Сервер слушает `127.0.0.1:8788`. Проверьте его из другого терминала:
+
+```sh
+curl -s http://127.0.0.1:8788/health
+```
+
+Отправьте WAV-файл 16 кГц, mono, 16 бит через голосовой WebSocket:
+
+```sh
+.venv/bin/python tools/bench/rnnt_ws_test.py sample.wav
+```
+
+Клиент печатает промежуточные обновления и финальный текст. Формат сообщений
+описан в `docs/protocol.md`.
+
+## Модели
+
+Веса моделей публикуются как файлы релиза, а не как файлы git.
+`scripts/download_models.sh` скачивает релиз `models-v1` в каталог `models/`
+и проверяет каждый файл по `SHA256SUMS`.
+
+В релиз входят:
+
+- контрольная точка GigaAM v4 RNNT и токенизаторы для резервного
+  PyTorch-пути;
+- потоковый ONNX-набор: frontend, decoder, joint, токенизатор, манифест и
+  конфигурация;
+- энкодер OpenVINO с weight-only int8 в виде `.xml` и `.bin`.
+
+Полноточный энкодер не публикуется, потому что для работы он не нужен.
+Список файлов, размеры, экспорт, сжатие и замечания по оборудованию
+приведены в `docs/models.md`.
+
+## Настройка
+
+Параметры читаются из переменных окружения с префиксом `VOICE_`.
+Systemd-юнит использует файл окружения; при ручном запуске можно экспортировать
+тот же файл. Основные переменные:
+
+| Переменная | Значение по умолчанию | Назначение |
+| --- | --- | --- |
+| `VOICE_GATEWAY_HOST` | `127.0.0.1` | Адрес прослушивания |
+| `VOICE_GATEWAY_PORT` | `8788` | Порт |
+| `VOICE_STT_BACKEND` | `gigaam-rnnt` | `gigaam-rnnt`, `gigaam` или `whisper` |
+| `VOICE_STT_MODEL` | зависит от backend | Имя модели Whisper |
+| `VOICE_STT_LANGUAGE` | `ru` | Язык по умолчанию для Whisper |
+| `VOICE_STT_MAX_CONCURRENCY` | `2` | Предел одновременного распознавания |
+| `VOICE_STT_CPU_THREADS` | `4` | Потоки PyTorch и onnxruntime |
+| `VOICE_MODEL_DIR` | `./models` | Корень моделей |
+| `VOICE_GIGAAM_RNNT_DIR` | `<корень>/gigaam-v4-rnnt` | Каталог контрольной точки |
+| `VOICE_GIGAAM_RNNT_ONNX_DIR` | `<корень>/gigaam-v4-rnnt-onnx` | Каталог ONNX-набора |
+| `VOICE_RNNT_ONNX_PREFIX` | `v4_rnnt_dynamic` | Префикс файлов ONNX |
+| `VOICE_RNNT_ONNX_DEVICE` | `NPU` | Устройство OpenVINO, затем `GPU.0`, затем `CPU` |
+| `VOICE_RNNT_ONNX_STEP` | не задана | Путь к энкодеру; укажите int8 `.xml` |
+| `VOICE_RNNT_ENGINE` | `auto` | `auto`, `onnx` или `torch` |
+| `VOICE_RNNT_CONTEXT_MS` | `320` | 160, 320 или 640 мс будущего контекста |
+| `VOICE_RNNT_PACKET_MS` | `100` | Размер потокового пакета |
+| `VOICE_STT_INTERIM_HOLD` | `0.3` | Секунды до показа последнего слова |
+
+Перед загрузкой модели сервер выставляет `OMP_WAIT_POLICY=passive` и
+`GOMP_SPINCOUNT=0`. Эти параметры не дают потокам OpenMP крутиться между
+пакетами и важны для нагрузки на CPU. Полный набор переменных, включая
+необязательные настройки CTC и Whisper, приведён в `.env.example`.
+
+Относительные пути разрешаются от рабочего каталога. Если служба запускается
+из другого каталога, используйте абсолютные пути.
+
+## Запуск как пользовательская служба
+
+Пример юнита предполагает, что репозиторий находится в
+`~/gigaam-voice-gateway`, а файл окружения — в
+`~/.config/gigaam-voice-gateway/env`:
+
+```sh
+mkdir -p ~/.config/systemd/user ~/.config/gigaam-voice-gateway
+cp systemd/gigaam-voice-gateway.service ~/.config/systemd/user/
+cp .env.example ~/.config/gigaam-voice-gateway/env
+```
+
+Отредактируйте файл окружения, затем выполните:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now gigaam-voice-gateway
+systemctl --user status gigaam-voice-gateway
+```
+
+Чтобы служба запускалась при загрузке системы без активного входа
+пользователя:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+Необязательный drop-in добавляет меньший nice, больший вес CPU и привязку к
+ядрам:
+
+```sh
+mkdir -p ~/.config/systemd/user/gigaam-voice-gateway.service.d
+cp systemd/10-performance.conf.example \
+    ~/.config/systemd/user/gigaam-voice-gateway.service.d/10-performance.conf
+systemctl --user daemon-reload
+systemctl --user restart gigaam-voice-gateway
+```
+
+Сначала прочитайте комментарии в примере. Привязка к ядрам зависит от
+машины, а отрицательный nice требует привилегий.
+
+## Протокол WebSocket
+
+Голосовая точка:
+
+```text
+ws://127.0.0.1:8788/api/ws/speech_to_text/voice_stream?language=ru
+```
+
+Отправляйте бинарные кадры с сырым PCM: 16 кГц, mono, знаковые 16 бит
+little-endian, без заголовка WAV. В конце отправьте
+`{"type": "CloseStream"}`. Сервер присылает накопительные черновики
+`TranscriptInterim`, при необходимости финальный `TranscriptText` и
+обязательный `TranscriptEndpoint`. Подробности — в `docs/protocol.md`.
+
+## Производительность
+
+На проверенной машине с энкодером на NPU живая диктовка длительностью
+21,12 с заняла около 1,00 с процессорного времени, то есть примерно 0,05
+одного ядра. Первый черновик появился примерно через 1,3 с речи, а
+`TranscriptEndpoint` — через 40 мс после конца аудио. С int8-энкодером
+служба занимала около 697 МБ резидентной памяти.
+
+WER при контексте 320 мс составил 0,00 % на `fleurs-21`, 1,82 % на
+`fleurs-33`, 0,96 % на `fleurs-cont-54` и 2,88 % на `fleurs-repeat-60`.
+Контекст 640 мс исправил одну оставшуюся ошибку, но добавляет 320 мс
+задержки и даёт меньше черновиков. Таблицы, подтверждение работы NPU и
+отклонённые эксперименты — в `docs/benchmarks.md`.
+
+Эти числа зависят от машины. Основную задержку задаёт алгоритм: 320 мс
+будущего контекста плюс 320 мс чанка.
+
+## Безопасность и приватность
+
+- В сервере нет аутентификации. Держите его на loopback или ставьте перед
+  ним прокси с аутентификацией.
+- Аудио обрабатывается в памяти и не записывается на диск.
+- Содержимое аудио не попадает в журнал.
+- Systemd-юнит использует `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`
+  и домашний каталог только для чтения; запись разрешена только в кэш.
+- Файлы моделей открываются только для чтения.
+
+## Разработка
+
+```sh
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/ruff check .
+.venv/bin/python -m unittest tests.test_server -v
+```
+
+Тесты проверяют вспомогательные функции запросов и стабилизацию текста без
+загрузки модели. Непрерывная интеграция запускает те же команды на Python
+3.10 и 3.13.
+
+## Лицензия
+
+Код шлюза распространяется по лицензии MIT; см. `LICENSE`. Код и веса
+GigaAM v4 распространяются по лицензии MIT, автор — Giga. Эталонные
+транскрипции FLEURS, используемые инструментами бенчмарка, распространяются
+по лицензии CC BY 4.0. Атрибуция — в `THIRD_PARTY_LICENSES.md` и
+`tools/bench/README.md`.
+
+## Благодарности
+
+- GigaAM v4 — Giga и участники проекта GigaAM.
+- OpenVINO — Intel.
+- onnxruntime — Microsoft.
+- FLEURS — Google Research.
