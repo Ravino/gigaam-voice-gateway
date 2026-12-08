@@ -30,6 +30,31 @@ class VoiceStableTextTests(unittest.TestCase):
         self.assertEqual(server.voice_stable_text("  привет мир"), "привет")
 
 
+class VoiceMonotoneDraftTests(unittest.TestCase):
+    def test_extension_keeps_the_shown_draft(self):
+        self.assertEqual(
+            server.voice_monotone_draft("привет мир", "привет", "привет ми"),
+            "привет ми",
+        )
+
+    def test_growing_draft_is_passed_through(self):
+        self.assertEqual(
+            server.voice_monotone_draft(
+                "привет мир как", "привет мир", "привет ми"
+            ),
+            "привет мир",
+        )
+
+    def test_revision_is_passed_through(self):
+        self.assertEqual(
+            server.voice_monotone_draft("привет всем", "привет", "привет ми"),
+            "привет",
+        )
+
+    def test_empty_previous_draft(self):
+        self.assertEqual(server.voice_monotone_draft("привет", "", ""), "")
+
+
 class EnvTests(unittest.TestCase):
     def test_voice_prefix_is_read(self):
         with mock.patch.dict(os.environ, {"VOICE_TEST_VALUE": "voice"}):
