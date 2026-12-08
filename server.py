@@ -118,8 +118,9 @@ GIGAAM_RNNT_MODEL_FILE = env("GIGAAM_RNNT_MODEL_FILE", "v4_rnnt.ckpt")
 STT_RNNT_CONTEXT_MS = int(env("RNNT_CONTEXT_MS", "160"))
 STT_RNNT_PACKET_MS = int(env("RNNT_PACKET_MS", "100"))
 STT_RNNT_LANGUAGE = env("RNNT_LANGUAGE") or None
-# Движок RNNT: auto — OpenVINO-энкодер на NPU, если экспорт найден, иначе
-# исходный PyTorch на CPU; torch и onnx — принудительный выбор.
+# Движок RNNT: auto — сначала путь без PyTorch, затем OpenVINO-энкодер с
+# PyTorch, если тот не поднялся, и в конце исходный PyTorch на CPU;
+# numpy, onnx или torch — принудительный выбор.
 STT_RNNT_ENGINE = env("RNNT_ENGINE", "auto").strip().lower()
 GIGAAM_RNNT_ONNX_DIR = Path(
     env(
@@ -567,35 +568,75 @@ def load_model() -> Any:
         onnx_manifest = (
             GIGAAM_RNNT_ONNX_DIR / f"{STT_RNNT_ONNX_PREFIX}.streaming.json"
         )
-        if STT_RNNT_ENGINE in ("auto", "onnx", "openvino") and onnx_manifest.is_file():
-            LOG.info(
-                "Загружаю GigaAM v4 RNNT ONNX (%s, context=%d мс, "
-                "устройство=%s) из %s",
-                STT_RNNT_ONNX_PREFIX,
-                STT_RNNT_CONTEXT_MS,
-                STT_RNNT_ONNX_DEVICE,
-                GIGAAM_RNNT_ONNX_DIR,
-            )
-            try:
-                model = GigaAMRNNTOnnxModel(
-                    GIGAAM_RNNT_ONNX_DIR,
+        if (
+            STT_RNNT_ENGINE in ("auto", "numpy", "onnx", "openvino")
+            and onnx_manifest.is_file()
+        ):
+            if STT_RNNT_ENGINE in ("auto", "numpy"):
+                LOG.info(
+                    "Загружаю GigaAM v4 RNNT без PyTorch (%s, context=%d мс, "
+                    "устройство=%s) из %s",
                     STT_RNNT_ONNX_PREFIX,
                     STT_RNNT_CONTEXT_MS,
                     STT_RNNT_ONNX_DEVICE,
+                    GIGAAM_RNNT_ONNX_DIR,
                 )
+                try:
+                    from rnnt_stream import GigaAMRNNTNumpyModel
+
+                    step_override = env("RNNT_ONNX_STEP")
+                    model = GigaAMRNNTNumpyModel(
+                        GIGAAM_RNNT_ONNX_DIR,
+                        STT_RNNT_ONNX_PREFIX,
+                        STT_RNNT_CONTEXT_MS,
+                        STT_RNNT_ONNX_DEVICE,
+                        threads=1,
+                        packet_ms=STT_RNNT_PACKET_MS,
+                        step_path=(
+                            Path(step_override) if step_override else None
+                        ),
+                    )
+                    LOG.info(
+                        "GigaAM v4 RNNT без PyTorch готова за %.2f с",
+                        time.monotonic() - started,
+                    )
+                    return model
+                except Exception:
+                    if STT_RNNT_ENGINE != "auto":
+                        raise
+                    LOG.exception(
+                        "Не удалось поднять движок без PyTorch, "
+                        "пробую ONNX с PyTorch"
+                    )
+            if STT_RNNT_ENGINE in ("auto", "onnx", "openvino"):
                 LOG.info(
-                    "GigaAM v4 RNNT ONNX готова за %.2f с",
-                    time.monotonic() - started,
+                    "Загружаю GigaAM v4 RNNT ONNX (%s, context=%d мс, "
+                    "устройство=%s) из %s",
+                    STT_RNNT_ONNX_PREFIX,
+                    STT_RNNT_CONTEXT_MS,
+                    STT_RNNT_ONNX_DEVICE,
+                    GIGAAM_RNNT_ONNX_DIR,
                 )
-                return model
-            except Exception:
-                if STT_RNNT_ENGINE != "auto":
-                    raise
-                LOG.exception(
-                    "Не удалось поднять ONNX-энкодер, "
-                    "откатываюсь на PyTorch CPU"
-                )
-        elif STT_RNNT_ENGINE in ("onnx", "openvino"):
+                try:
+                    model = GigaAMRNNTOnnxModel(
+                        GIGAAM_RNNT_ONNX_DIR,
+                        STT_RNNT_ONNX_PREFIX,
+                        STT_RNNT_CONTEXT_MS,
+                        STT_RNNT_ONNX_DEVICE,
+                    )
+                    LOG.info(
+                        "GigaAM v4 RNNT ONNX готова за %.2f с",
+                        time.monotonic() - started,
+                    )
+                    return model
+                except Exception:
+                    if STT_RNNT_ENGINE != "auto":
+                        raise
+                    LOG.exception(
+                        "Не удалось поднять ONNX-энкодер, "
+                        "откатываюсь на PyTorch CPU"
+                    )
+        elif STT_RNNT_ENGINE in ("numpy", "onnx", "openvino"):
             raise ConfigError(f"нет файла ONNX-модели: {onnx_manifest}")
 
         checkpoint = GIGAAM_RNNT_DIR / GIGAAM_RNNT_MODEL_FILE
@@ -718,7 +759,7 @@ def transcribe_pcm(pcm: bytes, language: str) -> str:
     if isinstance(model, GigaAMModel):
         return model.transcribe(pcm, language)
 
-    if isinstance(model, GigaAMRNNTModel):
+    if hasattr(model, "create_stream"):
         return model.transcribe(pcm, language)
 
     if len(pcm) % 2:
@@ -1232,7 +1273,7 @@ async def handle_voice_ws_rnnt(request: web.Request) -> web.WebSocketResponse:
 
     language = normalize_language(request.query.get("language"))
     model = _state.get("model")
-    if not isinstance(model, GigaAMRNNTModel):
+    if model is None or not hasattr(model, "create_stream"):
         await safe_send(
             ws,
             {
