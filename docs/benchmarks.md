@@ -27,9 +27,9 @@ attribution.
 ## Production configuration
 
 - Backend `gigaam-rnnt`, model `gigaam-v4-rnnt`, `e2e` head.
-- Hybrid engine: PyTorch mel spectrogram on CPU, OpenVINO convolutional
-  frontend on CPU, OpenVINO encoder on the Intel NPU, onnxruntime decoder and
-  joint on CPU.
+- Torch-free hybrid engine: NumPy mel spectrogram on CPU, OpenVINO
+  convolutional frontend on CPU, OpenVINO encoder on the Intel NPU,
+  onnxruntime decoder and joint on CPU.
 - Packet size 100 ms, future context 160 ms.
 - One shared model, independent encoder and decoder state per connection.
 - `OMP_WAIT_POLICY=passive` and `GOMP_SPINCOUNT=0` are set before the model
@@ -41,10 +41,12 @@ settings, CPU time rose by a factor of five to six because libgomp worker
 threads spun between packets. At 160 ms the encoder runs twice as often; on
 the NPU this still stays within a few percent of one core.
 
-The int8 weight-only encoder is the production artifact. After loading, the
-service measured about 906 MB peak virtual memory and about 697 MB resident
-memory. The earlier fp16 encoder path used about 1.04 GiB resident at rest
-and about 2.15 GiB peak during loading.
+The int8 weight-only encoder is the production artifact. The torch-free
+engine reached about 480 MB resident memory and about 360 MB PSS after
+loading, with about 690 MB peak resident during loading and a load time of
+0.9 s. The PyTorch-based ONNX engine measured 700 MB resident and 531 MB PSS
+in the same harness and loaded in 1.6 s. The earlier fp16 encoder path used
+about 1.04 GiB resident at rest and about 2.15 GiB peak during loading.
 
 ## Word error rate
 
@@ -64,9 +66,9 @@ same tests show that it displays a completed word about 0.15-0.2 s sooner
 than 320 ms. Set `VOICE_RNNT_CONTEXT_MS=320` when accuracy matters more than
 latency.
 
-The PyTorch and ONNX engines produce the same text for the same context. The
-errors above are properties of the model and context, not of the packet size:
-80 ms and 100 ms packets produced identical transcripts.
+The PyTorch, ONNX and NumPy engines produce the same text for the same
+context. The errors above are properties of the model and context, not of the
+packet size: 80 ms and 100 ms packets produced identical transcripts.
 
 ## Speed
 
@@ -87,6 +89,37 @@ Hybrid ONNX engine with the OpenVINO encoder on the NPU, dense loop:
 
 The integrated GPU at 640 ms is slightly faster in wall time (RTF 0.041) but
 uses more CPU and memory.
+
+The torch-free engine with the int8 encoder at 160 ms context ran a dense
+loop on `fleurs-21` with RTF 0.136 and 1.01 s of CPU time for 21.12 s of
+audio. The PyTorch-based ONNX engine used RTF 0.155 and 1.33 s of CPU time
+on the same run, with identical deltas.
+
+## Torch-free engine
+
+`rnnt_stream.py` computes the log-mel spectrogram with NumPy, keeps the
+encoder and decoder state in NumPy arrays, runs the convolutional frontend
+and the encoder through `OVSession`, and runs the decoder and joint heads in
+onnxruntime. After loading and running it, neither `torch` nor `torchaudio`
+appears in `sys.modules`.
+
+The mel filters and the periodic Hann window match torchaudio within 1.4e-4.
+The engine produced exactly the same deltas as the PyTorch-based ONNX engine
+on all four controls at 160 ms (213, 331, 549 and 589 deltas) and on
+`fleurs-21` at 320 and 640 ms. The memory saving comes from removing torch:
+importing it alone costs about 200 MB resident, while the mel computation is
+only a few hundredths of a millisecond per 100 ms packet.
+
+An OpenVINO mel graph was also measured. A Gather plus MatMul graph with
+dynamic length took 0.040-0.053 ms per packet and matched NumPy within
+1e-5; NumPy takes 0.023-0.038 ms, and the convolutional frontend that
+follows takes 0.31 ms. Merging mel into the frontend graph saved only 3-5%.
+Both OpenVINO variants add conversion code and a graph without removing the
+PyTorch dependency on their own, so NumPy is used.
+
+A paced live WebSocket run at 160 ms produced 38 non-empty drafts and sent
+`TranscriptEndpoint` 36 ms after the end of audio. The final text matched
+the dense run.
 
 A live WebSocket run at 320 ms produced 249 characters and 35 non-empty
 drafts, with `TranscriptEndpoint` 40 ms after the end of audio. The final
@@ -148,8 +181,8 @@ language model.
 
 ## Conclusion
 
-GigaAM v4 RNNT with the `e2e` head and the hybrid ONNX engine is the best
-trade-off for this gateway:
+GigaAM v4 RNNT with the `e2e` head and the torch-free hybrid engine is the
+best trade-off for this gateway:
 
 - 160 ms context: default for live dictation; about 0.15-0.2 s lower display
   latency than 320 ms, but noticeably worse WER on the controls.
