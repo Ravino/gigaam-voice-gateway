@@ -265,7 +265,6 @@ class GigaAMModel:
         return features, lengths
 
     def _decode(self, log_probs: Any, length: int) -> str:
-        np = self._np
         ids = log_probs[0, :length].argmax(axis=-1)
         pieces: list[str] = []
         previous = self._blank
@@ -772,7 +771,7 @@ def _voice_words_similar(left: str, right: str) -> bool:
     if abs(len(left) - len(right)) > 1:
         return False
     if len(left) == len(right):
-        return sum(a != b for a, b in zip(left, right)) <= 1
+        return sum(a != b for a, b in zip(left, right, strict=True)) <= 1
     if len(left) > len(right):
         left, right = right, left
     index = 0
